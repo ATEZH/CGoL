@@ -20,7 +20,8 @@ typedef enum {
     ALIVE
 } Cell;
 
-void update_cell_on_click(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y);
+void update_cell_state(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y, Cell state);
+Cell get_cell_state(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y);
 void draw_grid(SDL_Renderer *renderer);
 void draw_cells(SDL_Renderer *renderer, Cell grid[NUM_ROWS][NUM_COLS]);
 void clear_window(SDL_Renderer *renderer);
@@ -37,11 +38,16 @@ int main(int argc, char **argv) {
         NUM_COLS * CELL_SIZE, NUM_ROWS * CELL_SIZE, 0
     );
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    Cell grid[NUM_ROWS][NUM_COLS] = {DEAD};
+
+    Cell clicked_on_state = DEAD;
+    Cell current_state[NUM_ROWS][NUM_COLS] = {DEAD};
+    Cell next_state[NUM_ROWS][NUM_COLS] = {DEAD};
 
     uint64_t prev_tick = SDL_GetTicks64();
     uint64_t current_tick = SDL_GetTicks64();
+
     ClickCoordinates cc = {0, 0};
+    bool selection = false;
 
     draw_grid(renderer);
     SDL_RenderPresent(renderer);
@@ -51,16 +57,39 @@ int main(int argc, char **argv) {
     while (!close) {
         current_tick = SDL_GetTicks();
         while (SDL_PollEvent(&event)) {
-            close = event.type == SDL_QUIT;
-            if (event.type == SDL_MOUSEBUTTONDOWN) {
-                cc.x = event.button.x;
-                cc.y = event.button.y;
-                update_cell_on_click(grid, cc.x, cc.y);
+            switch (event.type) {
+                case SDL_MOUSEBUTTONDOWN:
+                    cc.x = event.button.x;
+                    cc.y = event.button.y;
+                    clicked_on_state = get_cell_state(current_state, cc.x, cc.y) ^ 1;
+                    update_cell_state(current_state, cc.x, cc.y, clicked_on_state);
+                    selection = true;
+                break;
+
+                case SDL_MOUSEBUTTONUP:
+                    selection = false;
+                break;
+
+                case SDL_MOUSEMOTION:
+                    if (!selection) {
+                        break;
+                    }
+                    cc.x = event.motion.x;
+                    cc.y = event.motion.y;
+                    update_cell_state(current_state, cc.x, cc.y, clicked_on_state);
+                break;
+
+                case SDL_QUIT:
+                    close = true;
+                break;
+
+                default:
+                break;
             }
         }
 
         while (current_tick - prev_tick > MS_PER_FRAME) {
-            draw_cells(renderer, grid);
+            draw_cells(renderer, current_state);
             SDL_RenderPresent(renderer);
             prev_tick += MS_PER_FRAME;
         }
@@ -70,13 +99,22 @@ int main(int argc, char **argv) {
     return 0;
 }
 
-void update_cell_on_click(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y) {
+void update_cell_state(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y, Cell state) {
     x /= CELL_SIZE;
     y /= CELL_SIZE;
     if (x >= NUM_COLS || y >= NUM_ROWS) {
         return;
     }
-    grid[y][x] ^= 1;
+    grid[y][x] = state;
+}
+
+Cell get_cell_state(Cell grid[NUM_ROWS][NUM_COLS], uint16_t x, uint16_t y) {
+    x /= CELL_SIZE;
+    y /= CELL_SIZE;
+    if (x >= NUM_COLS || y >= NUM_ROWS) {
+        return DEAD;
+    }
+    return grid[y][x];
 }
 
 void draw_grid(SDL_Renderer *renderer) {
