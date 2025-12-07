@@ -4,9 +4,9 @@
 #include <SDL2/SDL.h>
 
 #define main SDL_main
-#define CELL_SIZE 8
-#define NUM_ROWS 90
-#define NUM_COLS 140
+#define CELL_SIZE 4
+#define NUM_ROWS 140
+#define NUM_COLS 190
 #define TPS 10 // Ticks Per Second
 #define FPS 30 // Frames Per Second
 #define MS_PER_TICK (1000/TPS)
@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
 
     ClickCell cc = {0, 0};
     bool selection = false;
+    bool simulation_paused = false;
 
     draw_grid(renderer);
     SDL_RenderPresent(renderer);
@@ -90,6 +91,12 @@ int main(int argc, char **argv) {
                 update_cell_state(*cs, cc.x, cc.y, clicked_on_state);
             break;
 
+            case SDL_KEYDOWN:
+                if (event.key.keysym.scancode == SDL_SCANCODE_SPACE) {
+                    simulation_paused = !simulation_paused;
+                }
+            break;
+
             case SDL_QUIT:
                 close = true;
             break;
@@ -105,11 +112,13 @@ int main(int argc, char **argv) {
             frame_tick += MS_PER_FRAME;
         }
 
-        while (current_tick - tick_tick> MS_PER_TICK) {
-            calculate_next_state(*cs, *ns);
-            State *tmp = cs;
-            cs = ns;
-            ns = tmp;
+        while (current_tick - tick_tick > MS_PER_TICK) {
+            if (!simulation_paused) {
+                calculate_next_state(*cs, *ns);
+                State *tmp = cs;
+                cs = ns;
+                ns = tmp;
+            }
             tick_tick += MS_PER_TICK;
         }
     }
