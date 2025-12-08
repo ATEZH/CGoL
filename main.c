@@ -4,17 +4,18 @@
 #include <SDL2/SDL.h>
 
 #define main SDL_main
-#define CELL_SIZE 4
-#define NUM_ROWS 140
-#define NUM_COLS 190
+#define NUM_ROWS 110
+#define NUM_COLS 240
 #define TPS 10 // Ticks Per Second
-#define FPS 30 // Frames Per Second
+#define FPS 60 // Frames Per Second
 #define MS_PER_TICK (1000/TPS)
 #define MS_PER_FRAME (1000/FPS)
 
 typedef struct {
     int16_t x;
     int16_t y;
+    int16_t x_offset;
+    int16_t y_offset;
 } ClickCell;
 
 typedef enum {
@@ -29,9 +30,11 @@ Cell calculate_next_cell_state(Cell state, uint8_t alive_neighbors);
 uint8_t count_alive_neighbors(State state, int16_t x, int16_t y);
 void update_cell_state(State state, int16_t x, int16_t y, Cell cell_state);
 Cell get_cell_state(State grid, int16_t x, int16_t y);
-void draw_grid(SDL_Renderer *renderer);
-void draw_cells(SDL_Renderer *renderer, Cell grid[NUM_ROWS][NUM_COLS]);
+void draw_grid(SDL_Renderer *renderer, int16_t x_offset, int16_t y_offset);
+void draw_cells(SDL_Renderer *renderer, State state, int16_t x_offset, int16_t y_offset);
 void clear_window(SDL_Renderer *renderer);
+
+uint8_t CELL_SIZE = 6;
 
 int main(int argc, char **argv) {
     SDL_Window *window;
@@ -57,11 +60,19 @@ int main(int argc, char **argv) {
     uint64_t tick_tick = SDL_GetTicks64();
     uint64_t current_tick = SDL_GetTicks64();
 
-    ClickCell cc = {0, 0};
-    bool selection = false;
+    ClickCell cc = {0, 0, 0, 0};
+
+    int16_t x_offset = 0;
+    int16_t y_offset = 0;
+    int16_t max_x_offset = 500;
+    int16_t min_x_offset = 0;
+    int16_t max_y_offset = 500;
+    int16_t min_y_offset = 0;
+
+    bool drawing_cells = false;
+    bool moving_grid = false;
     bool simulation_paused = false;
 
-    draw_grid(renderer);
     SDL_RenderPresent(renderer);
 
     SDL_Event event;
@@ -71,24 +82,50 @@ int main(int argc, char **argv) {
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
             case SDL_MOUSEBUTTONDOWN:
-                cc.x = event.button.x / CELL_SIZE;
-                cc.y = event.button.y / CELL_SIZE;
-                clicked_on_state = get_cell_state(*cs, cc.x, cc.y) ^ 1;
-                update_cell_state(*cs, cc.x, cc.y, clicked_on_state);
-                selection = true;
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    cc.x = (event.button.x + cc.x_offset) / CELL_SIZE;
+                    cc.y = (event.button.y + cc.y_offset) / CELL_SIZE;
+                    clicked_on_state = get_cell_state(*cs, cc.x, cc.y) ^ 1;
+                    update_cell_state(*cs, cc.x, cc.y, clicked_on_state);
+                    drawing_cells = true;
+                } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    moving_grid = true;
+                }
             break;
 
             case SDL_MOUSEBUTTONUP:
-                selection = false;
+                if (event.button.button == SDL_BUTTON_LEFT) {
+                    drawing_cells = false;
+                } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    moving_grid = false;
+                }
             break;
 
             case SDL_MOUSEMOTION:
-                if (!selection) {
-                    break;
+                if (drawing_cells) {
+                    cc.x = (event.motion.x + cc.x_offset) / CELL_SIZE;
+                    cc.y = (event.motion.y + cc.y_offset) / CELL_SIZE;
+                    update_cell_state(*cs, cc.x, cc.y, clicked_on_state);
+                } else if (moving_grid) {
+                    cc.x_offset -= event.motion.xrel;
+                    cc.y_offset -= event.motion.yrel;
+                    if (cc.x_offset > max_x_offset) {
+                        cc.x_offset = max_x_offset;
+                    }
+                    if (cc.x_offset < min_x_offset) {
+                        cc.x_offset = min_x_offset;
+                    }
+                    if (cc.y_offset > max_y_offset) {
+                        cc.y_offset = max_y_offset;
+                    }
+                    if (cc.y_offset < min_y_offset) {
+                        cc.y_offset = min_y_offset;
+                    }
                 }
-                cc.x = event.motion.x / CELL_SIZE;
-                cc.y = event.motion.y / CELL_SIZE;
-                update_cell_state(*cs, cc.x, cc.y, clicked_on_state);
+            break;
+
+            case SDL_MOUSEWHEEL:
+                
             break;
 
             case SDL_KEYDOWN:
@@ -107,7 +144,9 @@ int main(int argc, char **argv) {
         }
 
         while (current_tick - frame_tick > MS_PER_FRAME) {
-            draw_cells(renderer, *cs);
+            clear_window(renderer);
+            draw_grid(renderer, cc.x_offset, cc.y_offset);
+            draw_cells(renderer, *cs, cc.x_offset, cc.y_offset);
             SDL_RenderPresent(renderer);
             frame_tick += MS_PER_FRAME;
         }
@@ -168,28 +207,30 @@ Cell get_cell_state(State state, int16_t x, int16_t y) {
     return state[y][x];
 }
 
-void draw_grid(SDL_Renderer *renderer) {
+void draw_grid(SDL_Renderer *renderer, int16_t x_offset, int16_t y_offset) {
+    x_offset %= CELL_SIZE;
+    y_offset %= CELL_SIZE;
     SDL_SetRenderDrawColor(renderer, 55, 55, 55, 255);
-    for (int16_t r = 0; r < NUM_ROWS; r++) {
-        SDL_RenderDrawLine(renderer, 0, r * CELL_SIZE, NUM_COLS * CELL_SIZE, r * CELL_SIZE);
+    // draw horizontal lines
+    for (int16_t r = 0; r <= NUM_ROWS; r++) {
+        SDL_RenderDrawLine(renderer, 0, r * CELL_SIZE - y_offset, NUM_COLS * CELL_SIZE, r * CELL_SIZE - y_offset);
     }
-    for (int16_t c = 0; c < NUM_COLS; c++) {
-        SDL_RenderDrawLine(renderer, c * CELL_SIZE, 0, c * CELL_SIZE, NUM_COLS * CELL_SIZE);
+    // draw vertical lines
+    for (int16_t c = 0; c <= NUM_COLS; c++) {
+        SDL_RenderDrawLine(renderer, c * CELL_SIZE - x_offset, 0, c * CELL_SIZE - x_offset, NUM_COLS * CELL_SIZE);
     }
 }
 
-void draw_cells(SDL_Renderer *renderer, State grid) {
+void draw_cells(SDL_Renderer *renderer, State state, int16_t x_offset, int16_t y_offset) {
     SDL_Rect cell = {0, 0, CELL_SIZE - 1, CELL_SIZE - 1};
+    SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
     for (int16_t r = 0; r < NUM_ROWS; r++) {
         for (int16_t c = 0; c < NUM_COLS; c++) {
-            cell.x = c * CELL_SIZE + 1;
-            cell.y = r * CELL_SIZE + 1;
-            if (grid[r][c] == ALIVE) {
-                SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            cell.x = c * CELL_SIZE + 1 - x_offset;
+            cell.y = r * CELL_SIZE + 1 - y_offset;
+            if (state[r][c] == ALIVE) {
+                SDL_RenderFillRect(renderer, &cell);
             }
-            SDL_RenderFillRect(renderer, &cell);
         }
     }
 }
