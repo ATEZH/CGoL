@@ -14,6 +14,7 @@
 #define FPS 60 // Frames Per Second
 #define MS_PER_TICK (1000/TPS)
 #define MS_PER_FRAME (1000/FPS)
+#define MAX_SIM_UPDATES_PER_LOOP 30
 
 typedef enum {
     DEAD = 0,
@@ -81,7 +82,7 @@ RenderSettings rs = {
 int main(int argc, char **argv) {
     SDL_Window *window;
     SDL_Renderer *renderer;
-    if (SDL_Init(SDL_INIT_EVERYTHING) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         printf("Could not init SDL");
         return 1;
     }
@@ -116,6 +117,7 @@ int main(int argc, char **argv) {
 
     // simulation state
     bool simulation_paused = false;
+    bool minimized = false;
 
     SDL_RenderPresent(renderer);
 
@@ -165,6 +167,14 @@ int main(int argc, char **argv) {
                 }
             break;
 
+            case SDL_WINDOWEVENT:
+                if (event.window.event == SDL_WINDOWEVENT_MINIMIZED) {
+                    minimized = true;
+                } else if (event.window.event == SDL_WINDOWEVENT_MAXIMIZED || event.window.event == SDL_WINDOWEVENT_RESTORED) {
+                    minimized = false;
+                }
+            break;
+
             case SDL_QUIT:
                 close = true;
             break;
@@ -173,6 +183,23 @@ int main(int argc, char **argv) {
             break;
             }
         }
+        if (minimized) {
+            frame_tick = current_tick;
+            tick_tick = current_tick;
+            SDL_Delay(20);
+            continue;
+        }
+
+        int simulation_updates = 0;
+        while (current_tick - tick_tick > MS_PER_TICK && simulation_updates < MAX_SIM_UPDATES_PER_LOOP) {
+            if (!simulation_paused) {
+                simulation_updates++;
+                calculate_next_state(state, &row_buffer_1, &row_buffer_2);
+                clear_buffer(row_buffer_1);
+                clear_buffer(row_buffer_2);
+            }
+            tick_tick += MS_PER_TICK;
+        }
 
         while (current_tick - frame_tick > MS_PER_FRAME) {
             clear_window(renderer);
@@ -180,15 +207,6 @@ int main(int argc, char **argv) {
             draw_cells(renderer, state);
             SDL_RenderPresent(renderer);
             frame_tick += MS_PER_FRAME;
-        }
-
-        while (current_tick - tick_tick > MS_PER_TICK) {
-            if (!simulation_paused) {
-                calculate_next_state(state, &row_buffer_1, &row_buffer_2);
-                clear_buffer(row_buffer_1);
-                clear_buffer(row_buffer_2);
-            }
-            tick_tick += MS_PER_TICK;
         }
     }
     SDL_DestroyRenderer(renderer);
